@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia';
-import { Configuration, OpenAIApi, ChatCompletionRequestMessageRoleEnum } from 'openai';
+import { markRaw } from 'vue';
+import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 
 import { useCredentialStore } from './credential';
 import { exec, Command } from '../cmds';
+
+type ChatRole = 'system' | 'user' | 'assistant';
 
 interface Thought {
   text: string;
@@ -15,13 +18,13 @@ interface Thought {
 
 interface HistoryItem {
   id: string;
-  role: ChatCompletionRequestMessageRoleEnum;
+  role: ChatRole;
   content: string;
   stamp: Date;
 }
 
 interface Chat {
-  _openai?: OpenAIApi;
+  _openai?: OpenAI;
   /**
    * If the OpenAI is thinking
    */
@@ -38,7 +41,7 @@ interface Chat {
   history: HistoryItem[];
 }
 
-const createChatMsg = (role: ChatCompletionRequestMessageRoleEnum, content: string) => {
+const createChatMsg = (role: ChatRole, content: string) => {
   return { role, content }
 };
 
@@ -53,20 +56,21 @@ export const useChatStore = defineStore('chat', {
     }
   },
   getters: {
-    openai(): OpenAIApi {
+    openai(): OpenAI {
       if (!this._openai) {
         const credentialStore = useCredentialStore();
         if (credentialStore.requireOpenAICredential) {
           throw Error('OpenAI API key is not set');
         }
 
-        const configuration = new Configuration({
+        this._openai = markRaw(new OpenAI({
           apiKey: credentialStore.openai,
-        });
-        this._openai = new OpenAIApi(configuration);
+          dangerouslyAllowBrowser: true,
+          maxRetries: 0,
+        }));
       }
 
-      return this._openai as OpenAIApi;
+      return this._openai as OpenAI;
     },
 
     lastHistoryItem(): HistoryItem | undefined {
@@ -101,7 +105,7 @@ export const useChatStore = defineStore('chat', {
     }
   },
   actions: {
-    async chat(list?: { role: ChatCompletionRequestMessageRoleEnum, content: string }[]) {
+    async chat(list?: { role: ChatRole, content: string }[]) {
       list?.forEach(({ role, content }) => {
         this.addHistoryItem({
           role,
@@ -112,20 +116,21 @@ export const useChatStore = defineStore('chat', {
 
       this.thinking = true;
       try {
-        const result = await this.openai.createChatCompletion({
+        const result = await this.openai.chat.completions.create({
           model: 'gpt-3.5-turbo',
           messages: this.context,
           // TODO:
           max_tokens: 1000,
         });
 
-        if (result.data.choices[0].message?.['content']) {
+        if (result.choices[0].message?.['content']) {
           this.addHistoryItem({
-            ...result.data.choices[0].message,
+            role: result.choices[0].message.role,
+            content: result.choices[0].message.content,
             stamp: new Date(),
           })
 
-          this.currentCommandJson = result.data.choices[0].message?.['content'];
+          this.currentCommandJson = result.choices[0].message?.['content'];
         }
       } finally {
         // It's time for the user to decide once AI gives response

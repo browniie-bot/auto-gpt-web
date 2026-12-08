@@ -72,7 +72,7 @@ const summaryText = async (text: string, question: string) => {
   let index = 0;
   const summaries = [];
   for (const chunk of chunks) {
-    const result = await chatStore.openai.createChatCompletion({
+    const result = await chatStore.openai.chat.completions.create({
       model: 'gpt-3.5-turbo',
       messages: [
         {
@@ -83,14 +83,14 @@ const summaryText = async (text: string, question: string) => {
       max_tokens: 300,
     });
 
-    const summary = result.data.choices[0].message?.['content'];
+    const summary = result.choices[0].message?.['content'];
     console.log(`Summary of chunk ${index}: ${summary}`)
     index++;
 
     summaries.push(summary);
   }
 
-  const finalResult = await chatStore.openai.createChatCompletion({
+  const finalResult = await chatStore.openai.chat.completions.create({
     model: 'gpt-3.5-turbo',
     messages: [
       {
@@ -101,7 +101,7 @@ const summaryText = async (text: string, question: string) => {
     max_tokens: 300,
   });
 
-  return finalResult.data.choices[0].message?.['content'];
+  return finalResult.choices[0].message?.['content'];
 }
 
 /**
